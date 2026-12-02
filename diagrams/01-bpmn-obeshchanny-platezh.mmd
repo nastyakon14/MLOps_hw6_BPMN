@@ -1,0 +1,115 @@
+---
+title: BPMN. Разовый подбор суммы отсрочки платежа МегаФона
+---
+flowchart TB
+  classDef ev fill:#ffffff,stroke:#222222,stroke-width:2px,color:#111111
+  classDef endEv fill:#ffffff,stroke:#222222,stroke-width:5px,color:#111111
+  classDef task fill:#ffffff,stroke:#333333,color:#111111
+  classDef model fill:#fff3cd,stroke:#8a6d00,stroke-width:2px,color:#111111
+  classDef gate fill:#ffffff,stroke:#333333,color:#111111
+
+  subgraph person["Пул: Абонент"]
+    direction TB
+    evStart((Старт: абонент запрашивает разовую отсрочку платежа по USSD))
+    send106[Отправить запрос разовой отсрочки]
+    readOffer[Прочитать предложенные номиналы срок и плату]
+    gWait{Ответ отправлен до конца USSD-сессии?}
+    sendSum[Отправить выбранную сумму]
+    readAgain[Прочитать просьбу выбрать сумму из предложенных]
+    sendRetry[Отправить сумму повторно]
+  end
+
+  subgraph sys["Пул: Система подбора отсрочки платежа"]
+    direction TB
+    subgraph orch["Дорожка: Оркестратор отсрочки платежа"]
+      direction TB
+      evIn((Запрос абонента получен))
+      gPublic{Условия правил выполнены?<br/>номер не приостановлен<br/>SIM и переоформление не моложе 30 дней<br/>нет заявления на перенос номера<br/>нет услуги Будь на связи с лимитом<br/>не кредитный способ оплаты<br/>нет действующей отсрочки}
+      recRules[Записать отказ по условиям правил без разметки возврата]
+      endRules((Отказ по условиям правил))
+      ask[Запросить расчёт у блока расчёта суммы]
+      gTech{Технический порог пройден?<br/>статус ok и ответ до 1 секунды<br/>вероятности от 0 до 1<br/>витрина признаков не старше 24 часов}
+      gScore{Есть сумма с вероятностью возврата не ниже 0,90<br/>и шириной интервала не больше 0,20<br/>внутри остатка лимита?}
+      gWhy{По всем суммам внутри лимита<br/>ширина интервала не больше 0,20?}
+      recModel[Записать отказ модели без разметки возврата]
+      endModel((Отказ: подходящей суммы нет))
+      gRule{Правило минимальной суммы применимо?<br/>за 180 дней не было непогашенной отсрочки<br/>за 90 дней было реальное пополнение}
+      recFallback[Записать отказ в операции без разметки возврата]
+      endFallback((Отказ: автосумма не назначена))
+      offerRule[Предложить 50 рублей по правилу со сроком и платой]
+      offerModel[Показать номиналы срок и плату]
+      gChoice{Сумма входит в предложение?}
+      askAgain[Попросить сумму из предложенных]
+      gChoice2{Повторная сумма входит в предложение?}
+      recNoSum[Записать запрос без зачисления и без разметки возврата]
+      endNoChoice((Сумма не подтверждена))
+      credit[Зачислить отсрочку платежа в биллинг]
+      restrict[Включить запрет мобильной коммерции на срок платежа]
+      sms[Передать SMS о зачислении в SMS-центр]
+      journal[Записать решение в журнал]
+      evWait((Дождаться реального пополнения или конца срока))
+    end
+    subgraph ml["Дорожка: Блок расчёта суммы"]
+      direction TB
+      model[Вызвать блок расчёта суммы<br/>получить вероятность возврата и ширину интервала по сетке]
+    end
+    subgraph lab["Дорожка: Сервис разметки возврата"]
+      direction TB
+      gTrain{Сумму выбрала модель?}
+      label[Передать возврат или просрочку как разметку для следующего обучения]
+      endLabel((Разметка сохранена для обучения))
+      recRule[Записать исход правила без передачи в обучение]
+      endRule((Исход правила сохранён без обучения модели))
+    end
+  end
+
+  legend["Легенда<br/>круг — событие<br/>толстый круг — конечное событие<br/>прямоугольник — задача<br/>жёлтая задача — вызов модели<br/>ромб — шлюз<br/>сплошная стрелка — последовательность<br/>пунктир — сообщение между пулами"]
+
+  evStart --> send106
+  send106 -.-> evIn
+  evIn --> gPublic
+  gPublic -->|Нет| recRules
+  recRules --> endRules
+  gPublic -->|Да| ask
+  ask --> model
+  model --> gTech
+  gTech -->|Нет| gRule
+  gTech -->|Да| gScore
+  gScore -->|Да| offerModel
+  gScore -->|Нет| gWhy
+  gWhy -->|Да уверенный отказ| recModel
+  recModel --> endModel
+  gWhy -->|Нет ответ слишком неопределённый| gRule
+  gRule -->|Нет| recFallback
+  recFallback --> endFallback
+  gRule -->|Да| offerRule
+  offerModel -.-> readOffer
+  offerRule -.-> readOffer
+  readOffer --> gWait
+  gWait -.->|Сессия закончилась| recNoSum
+  recNoSum --> endNoChoice
+  gWait -->|Да| sendSum
+  sendSum -.-> gChoice
+  gChoice -->|Да| credit
+  gChoice -->|Нет| askAgain
+  askAgain -.-> readAgain
+  readAgain --> sendRetry
+  sendRetry -.-> gChoice2
+  gChoice2 -->|Да| credit
+  gChoice2 -->|Нет| recNoSum
+  credit --> restrict
+  restrict --> sms
+  sms --> journal
+  journal --> evWait
+  evWait --> gTrain
+  gTrain -->|Да| label
+  label --> endLabel
+  gTrain -->|Нет| recRule
+  recRule --> endRule
+
+  class evStart,evIn,evWait ev
+  class endRules,endModel,endFallback,endNoChoice,endLabel,endRule endEv
+  class send106,readOffer,sendSum,readAgain,sendRetry task
+  class recRules,ask,recModel,recFallback,offerRule,offerModel,askAgain,recNoSum,credit,restrict,sms,journal,label,recRule task
+  class model model
+  class gPublic,gTech,gScore,gWhy,gRule,gWait,gChoice,gChoice2,gTrain gate

@@ -1,0 +1,61 @@
+%%{init: {"flowchart": {"curve": "basis", "nodeSpacing": 28, "rankSpacing": 42, "htmlLabels": true, "padding": 10}}}%%
+flowchart TB
+  title["C4 Containers. Система подбора отсрочки платежа<br/>Состав системы. Снаружи только абонент и внешние системы"]
+  abonent["Абонент<br/>Person<br/>Запрашивает платёж и подтверждает сумму"]
+  ussd["USSD-шлюз<br/>внешняя система<br/>Сессия запроса абонента"]
+  billing["Биллинг<br/>внешняя система<br/>Баланс, статус, лимит, зачисление и пополнения"]
+  sms["SMS-центр<br/>внешняя система<br/>SMS о зачислении"]
+
+  subgraph core["Система подбора отсрочки платежа"]
+    direction TB
+    build["Сборка признаков<br/>Container · dbt<br/>Собирает историю пополнений и прошлых отсрочек"]
+    mart[("Витрина признаков<br/>Container · ClickHouse<br/>Признаки поведения абонента для расчёта суммы")]
+    orch["Оркестратор отсрочки платежа<br/>Container · Python<br/>Ведёт диалог, порог, правила, плату и зачисление"]
+    score["Блок расчёта суммы<br/>Container · Python, контекстная политика<br/>Считает ответ задачи «Вызвать блок расчёта суммы»"]
+    registry["Реестр моделей<br/>Container · MLflow<br/>Хранит и публикует версию champion"]
+    journal[("Журнал решений и разметки<br/>Container · PostgreSQL<br/>Решение, версия модели и исход возврата")]
+    queue["Очередь пополнений<br/>Container · Kafka<br/>События реального пополнения и конца срока"]
+    labeler["Сервис разметки возврата<br/>Container · Python<br/>Пишет исход и отделяет разметку для обучения"]
+    train["Конвейер обучения<br/>Container · Python, Airflow<br/>Считает качество и публикует новую версию"]
+  end
+
+  legend["Легенда C4 Containers<br/>серый блок — внешняя система<br/>синий блок — отдельно разворачиваемый контейнер<br/>цилиндр — хранилище<br/>жёлтый блок — контейнер, в котором считается модель<br/>пунктирная рамка — граница системы, внутри только части этого процесса"]
+
+  title ~~~ abonent
+  abonent -->|Отправляет запрос и выбранную сумму| ussd
+  ussd -->|Передаёт запрос и выбранную сумму| orch
+  billing -->|Передаёт карточку номера, баланс, статус и лимит| orch
+  billing -->|Передаёт историю пополнений и прошлых отсрочек| build
+  build -->|Записывает признаки| mart
+  orch -->|Запрашивает расчёт суммы| score
+  score -->|Читает признаки абонента| mart
+  score -->|Загружает версию champion| registry
+  score -->|Возвращает вероятности по сетке сумм| orch
+  orch -->|Передаёт список сумм или отказ| ussd
+  ussd -->|Показывает ответ сессии| abonent
+  orch -->|Передаёт зачисление и запрет мобильной коммерции| billing
+  orch -->|Передаёт текст о зачислении| sms
+  sms -->|Доставляет SMS о зачислении| abonent
+  orch -->|Записывает решение и версию модели| journal
+  billing -->|Публикует пополнение и конец срока| queue
+  queue -->|Доставляет событие исхода| labeler
+  labeler -->|Дописывает разметку возврата| journal
+  train -->|Читает разметку и считает качество| journal
+  train -->|Публикует новую версию| registry
+  train ~~~ legend
+
+  classDef title fill:#ffffff,stroke:#ffffff,color:#111111
+  classDef person fill:#08427b,stroke:#052e56,color:#ffffff
+  classDef external fill:#888888,stroke:#666666,color:#ffffff
+  classDef container fill:#438dd5,stroke:#2e6295,color:#ffffff
+  classDef model fill:#fff3cd,stroke:#8a6d00,color:#111111,stroke-width:3px
+  classDef legend fill:#ffffff,stroke:#333333,color:#111111
+  class title title
+  class abonent person
+  class ussd,billing,sms external
+  class build,orch,registry,queue,labeler,train container
+  class score model
+  class legend legend
+  style core fill:#ffffff,stroke:#1168bd,stroke-width:2px,stroke-dasharray: 8 5,color:#0b4884
+  style mart fill:#438dd5,stroke:#2e6295,color:#ffffff
+  style journal fill:#438dd5,stroke:#2e6295,color:#ffffff

@@ -1,0 +1,32 @@
+%%{init: {"flowchart": {"curve": "basis", "nodeSpacing": 36, "rankSpacing": 48, "htmlLabels": true, "padding": 12}}}%%
+flowchart TB
+  title["C4 Context. Система подбора отсрочки платежа<br/>На этом уровне внутреннее устройство системы не раскрывается"]
+
+  abonent["Абонент<br/>Person<br/>Запрашивает разовую отсрочку платежа и подтверждает номинал"]
+  ussd["USSD-шлюз<br/>внешняя система<br/>Переносит команды и ответы сессии"]
+  core["Система подбора отсрочки платежа<br/>Software System<br/>Подбирает номиналы разовой отсрочки платежа и проводит зачисление"]
+  billing["Биллинг<br/>внешняя система<br/>Хранит баланс, статус номера, лимит и зачисляет платёж"]
+  sms["SMS-центр<br/>внешняя система<br/>Доставляет SMS о зачислении"]
+  legend["Легенда<br/>тёмно-синий блок — человек<br/>серый блок — внешняя система<br/>синий блок — система, которую описывает схема<br/>стрелка подписана: кто кому что передаёт"]
+
+  title ~~~ abonent
+  abonent -->|Отправляет запрос и выбранную сумму| ussd
+  ussd -->|Передаёт запрос и выбранную сумму| core
+  core -->|Передаёт номиналы, срок, плату или отказ| ussd
+  ussd -->|Показывает ответ сессии| abonent
+  billing -->|Передаёт баланс, статус, лимит и факт пополнения| core
+  core -->|Передаёт зачисление и запрет мобильной коммерции| billing
+  core -->|Передаёт текст о зачислении| sms
+  sms -->|Доставляет SMS о зачислении| abonent
+  sms ~~~ legend
+
+  classDef title fill:#ffffff,stroke:#ffffff,color:#111111
+  classDef person fill:#08427b,stroke:#052e56,color:#ffffff
+  classDef external fill:#888888,stroke:#666666,color:#ffffff
+  classDef system fill:#1168bd,stroke:#0b4884,color:#ffffff
+  classDef legend fill:#ffffff,stroke:#333333,color:#111111
+  class title title
+  class abonent person
+  class ussd,billing,sms external
+  class core system
+  class legend legend

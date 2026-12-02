@@ -1,0 +1,41 @@
+%%{init: {"flowchart": {"curve": "basis", "nodeSpacing": 36, "rankSpacing": 46, "htmlLabels": true, "padding": 12}}}%%
+flowchart TB
+  title["C4 Components. Блок расчёта суммы<br/>Внутренность одного контейнера. Остальные контейнеры системы сюда не переносятся"]
+  orch["Оркестратор отсрочки платежа<br/>внешний контейнер · Python<br/>Вызывает расчёт из диалога абонента. Состав этого контейнера здесь не раскрывается"]
+  mart[("Витрина признаков<br/>внешний контейнер · ClickHouse<br/>История пополнений и возвратов абонента")]
+  registry["Реестр моделей<br/>внешний контейнер · MLflow<br/>Алиас champion"]
+
+  subgraph score["Блок расчёта суммы"]
+    direction TB
+    api["Приём запроса абонента<br/>Component · Python<br/>Принимает запрос и возвращает ответ в процесс"]
+    feats["Сборщик признаков<br/>Component · Python<br/>Склеивает поля запроса и историю абонента"]
+    ver["Выбор версии модели<br/>Component · Python<br/>Загружает алиас champion из реестра"]
+    calc["Расчёт суммы<br/>Component · контекстная политика<br/>Считает вероятность возврата для каждой суммы сетки"]
+  end
+
+  legend["Легенда C4 Components<br/>серый блок — соседний контейнер, его внутренности на эту схему не переносятся<br/>синий блок — модуль блока расчёта суммы<br/>жёлтый блок — место выбора версии или место расчёта ответа<br/>пунктирная рамка — граница контейнера Блок расчёта суммы<br/>стрелка подписана: что передаётся"]
+
+  title ~~~ orch
+  orch -->|Передаёт номер и поля запроса| api
+  api -->|Передаёт номер, баланс, срок в сети и активные платежи| feats
+  feats -->|Читает историю пополнений и возвратов| mart
+  feats -->|Передаёт вектор признаков| ver
+  ver -->|Читает алиас champion| registry
+  ver -->|Передаёт вектор и загруженную модель| calc
+  ver -->|Сообщает, что версия недоступна| api
+  calc -->|Передаёт вероятности, плату, ширину интервала, возраст витрины, версию или сбой| api
+  api -->|Возвращает ответ в задачу Вызвать блок расчёта суммы| orch
+  calc ~~~ legend
+
+  classDef title fill:#ffffff,stroke:#ffffff,color:#111111
+  classDef external fill:#888888,stroke:#666666,color:#ffffff
+  classDef component fill:#85bbf0,stroke:#2e6295,color:#111111
+  classDef focus fill:#fff3cd,stroke:#8a6d00,color:#111111,stroke-width:3px
+  classDef legend fill:#ffffff,stroke:#333333,color:#111111
+  class title title
+  class orch,registry external
+  class api,feats component
+  class ver,calc focus
+  class legend legend
+  style score fill:#ffffff,stroke:#1168bd,stroke-width:2px,stroke-dasharray: 8 5,color:#0b4884
+  style mart fill:#888888,stroke:#666666,color:#ffffff
